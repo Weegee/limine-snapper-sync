@@ -45,3 +45,7 @@ env -C ~/Temp/limine-snapper-sync-build makepkg -s
 ## Updates
 
 Eine neue Upstream-Version braucht ein neues Release dieses Pakets. limine-snapper-sync steht unter GPL-3.0, die Paketierung unter GPL-3.0-or-later. Änderungen: [CHANGELOG.md](CHANGELOG.md).
+
+## Mit einem LLM erstellt
+
+Claude, ein großes Sprachmodell (LLM) von Anthropic, hat die Paketierung und ihre Doku geschrieben. limine-snapper-sync selbst stammt von seinen Autoren. Der Maintainer gab die Richtung vor und traf die Entscheidungen.
