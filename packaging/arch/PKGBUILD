@@ -1,0 +1,90 @@
+# Maintainer: Weegee <https://github.com/Weegee>
+# Packaging by Weegee, GPL-3.0-or-later. limine-snapper-sync itself is GPL-3.0 (Zesko).
+#
+# Builds limine-snapper-sync from source. The first source is the tarball of `make dist` (own files: Makefile,
+# Gradle checksums, signing key); the contract of p94-repo needs it there. The recipe follows the AUR package.
+#
+# Trust: every source is pinned by SHA256 below, the upstream source also by commit. prepare() checks that the
+# tag of this version is signed by the key in files/zesko.asc (fingerprint pinned here) and names that commit.
+# Gradle checks every Maven artifact against files/verification-metadata.xml and fails on any other content.
+# GraalVM and Gradle come from their own releases, so the build needs no Java or Gradle package.
+# Sources must not use $url: p94-repo removes that line from the copy of the PKGBUILD it builds.
+
+pkgname=limine-snapper-sync
+pkgver=1.33.3
+pkgrel=1
+pkgdesc='Integrates Limine boot entries with Snapper snapshots'
+arch=('x86_64')
+url='https://gitlab.com/Zesko/limine-snapper-sync'
+license=('GPL-3.0-only')
+depends=('bash' 'limine' 'snapper' 'btrfs-progs' 'libnotify' 'hicolor-icon-theme')
+optdepends=('limine-dracut-support: Automates kernel installation/removal and Limine boot entry management.'
+            'limine-mkinitcpio-hook: Automates kernel installation/removal and Limine boot entry management.'
+            'inotify-tools: Monitors when snapshots are created or deleted.'
+            'rsync: Alternative method for restoring snapshots.'
+            'b3sum: Fast Blake3 hash function to prevent duplication.'
+            'xxhash: Fast hashing utility for deduplication with shorter hashes.')
+makedepends=('git' 'gnupg' 'gettext')
+conflicts=('limine-snapper-cli' 'limine-snapper-sync-git')
+backup=('etc/limine-snapper-sync.conf')
+options=('!strip' '!debug')
+_commit='0a097961059e97414825753faf650e5f0956cd4d'
+_fpr='89280156899B7A41ECEA6ABB7C0828609116727F'
+_graalvm='25.6.5.1'
+_jdk='25i6-25.0.5.1'
+_gradle='9.9.3'
+source=("$pkgname-$pkgver.tar"
+        "$pkgname::git+https://gitlab.com/Zesko/limine-snapper-sync.git#commit=$_commit"
+        "https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-$_graalvm/graalvm-community-jdk-${_jdk}_linux-x64_bin.tar.gz"
+        "https://services.gradle.org/distributions/gradle-$_gradle-bin.zip")
+sha256sums=('e778e9e4e74b18b886379f87fc0ec0d1f739743d54118aae00d523ae916c2b09'
+            '93e567ebf39f07295c3767647a9813f112d3d62530a35547b9e385ac2576018c'
+            'd792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0'
+            '4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b')
+
+prepare() {
+  export GNUPGHOME="$srcdir/gnupg"
+  install -dm700 "$GNUPGHOME"
+  gpg --batch --quiet --import "$srcdir/$pkgname-$pkgver/files/zesko.asc"
+
+  cd "$srcdir/$pkgname"
+  # The signature must be valid and made by the pinned key (the last field of VALIDSIG is the primary key).
+  local primary
+  primary="$(git verify-tag --raw "$pkgver" 2>&1 | awk '$2 == "VALIDSIG" {print $NF}')"
+  if [[ "$primary" != "$_fpr" ]]; then
+    echo "error: the tag $pkgver is not signed by $_fpr (got: ${primary:-none})" >&2
+    return 1
+  fi
+  if [[ "$(git rev-parse "refs/tags/$pkgver^{commit}")" != "$_commit" ]]; then
+    echo "error: the tag $pkgver does not name the pinned commit $_commit" >&2
+    return 1
+  fi
+  if ! grep -qF "version = \"$pkgver\"" build.gradle.kts; then
+    echo "error: build.gradle.kts of upstream does not say version $pkgver" >&2
+    return 1
+  fi
+
+  install -Dm644 "$srcdir/$pkgname-$pkgver/files/verification-metadata.xml" gradle/verification-metadata.xml
+}
+
+build() {
+  # The glob needs the digit: the downloaded archive is named graalvm-community-jdk-....
+  local jdk=("$srcdir"/graalvm-community-[0-9]*)
+  export JAVA_HOME="${jdk[0]}" GRAALVM_HOME="${jdk[0]}"
+  export GRADLE_USER_HOME="$srcdir/gradle-home"
+  export NATIVE_IMAGE_OPTIONS='-march=compatibility'
+  export LC_ALL=C.UTF-8
+
+  cd "$srcdir/$pkgname"
+  "$srcdir/gradle-$_gradle/bin/gradle" --no-daemon --console=plain --dependency-verification strict \
+    -Dorg.gradle.java.installations.auto-download=false clean nativeCompile
+}
+
+check() {
+  # The binary has no --version and runs an update on unknown arguments. --remove without IDs only prints a hint.
+  LC_ALL=C.UTF-8 "$srcdir/$pkgname/build/native/nativeCompile/limine-snapper-sync" --remove | grep -F 'Please give IDs'
+}
+
+package() {
+  make -C "$srcdir/$pkgname-$pkgver" DESTDIR="$pkgdir" UPSTREAM="$srcdir/$pkgname" install
+}
