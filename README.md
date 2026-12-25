@@ -7,7 +7,7 @@ Arch Linux package of [limine-snapper-sync](https://gitlab.com/Zesko/limine-snap
 
 Requirement: the package repository p94, set up with the package `p94-client` ([p94-repo](https://github.com/Weegee/p94-repo)).
 
-1. Install the package (not tested before the first release):
+1. Install the package:
 
    ```fish
    sudo pacman -S p94/limine-snapper-sync
